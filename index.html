@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Whisper Transcriber</title>
+<style>
+  :root {
+    --bg: #0f0f0f;
+    --surface: #1a1a1a;
+    --surface2: #252525;
+    --border: #333;
+    --text: #e8e8e8;
+    --text2: #888;
+    --accent: #6c5ce7;
+    --accent2: #a29bfe;
+    --success: #00b894;
+    --error: #e17055;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .container {
+    max-width: 780px;
+    width: 100%;
+    padding: 40px 24px;
+  }
+  h1 {
+    font-size: 28px;
+    font-weight: 700;
+    margin-bottom: 4px;
+    letter-spacing: -0.5px;
+  }
+  .subtitle {
+    color: var(--text2);
+    font-size: 14px;
+    margin-bottom: 32px;
+  }
+
+  /* Drop zone */
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    padding: 48px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: var(--surface);
+    margin-bottom: 20px;
+  }
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--accent);
+    background: #1e1a2e;
+  }
+  .drop-zone-icon { font-size: 48px; margin-bottom: 12px; opacity: 0.6; }
+  .drop-zone-text { font-size: 16px; color: var(--text2); }
+  .drop-zone-text strong { color: var(--accent2); }
+  .drop-zone-hint { font-size: 12px; color: var(--text2); margin-top: 8px; opacity: 0.6; }
+
+  .file-chosen {
+    display: none;
+    align-items: center;
+    gap: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 18px;
+    margin-bottom: 20px;
+  }
+  .file-chosen.show { display: flex; }
+  .file-icon { font-size: 24px; }
+  .file-info { flex: 1; }
+  .file-name { font-size: 14px; font-weight: 600; }
+  .file-size { font-size: 12px; color: var(--text2); }
+  .file-remove {
+    background: none; border: none; color: var(--text2);
+    font-size: 18px; cursor: pointer; padding: 4px 8px;
+  }
+  .file-remove:hover { color: var(--error); }
+
+  /* Mode selector */
+  .mode-selector {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .mode-btn {
+    flex: 1;
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 12px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    color: var(--text2);
+  }
+  .mode-btn:hover { border-color: var(--accent); color: var(--text); }
+  .mode-btn.active { border-color: var(--accent); background: #1e1a2e; color: var(--text); }
+  .mode-btn-title { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+  .mode-btn-desc { font-size: 11px; opacity: 0.7; }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .model-select, .interval-select {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    color: var(--text);
+    font-size: 14px;
+    appearance: none;
+    cursor: pointer;
+  }
+  .model-select:focus, .interval-select:focus { outline: none; border-color: var(--accent); }
+  .btn {
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 12px 28px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: #5b4bd5; transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  .options-row {
+    display: flex;
+    gap: 16px;
+    margin-bottom: 24px;
+    align-items: center;
+  }
+
+  /* Progress */
+  .progress-section {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 24px;
+  }
+  .progress-section.show { display: block; }
+  .progress-bar-track {
+    height: 4px;
+    background: var(--surface2);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+  .progress-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 2px;
+    width: 0%;
+    transition: width 0.3s;
+    animation: indeterminate 1.5s infinite;
+  }
+  @keyframes indeterminate {
+    0% { margin-left: 0; width: 30%; }
+    50% { margin-left: 40%; width: 40%; }
+    100% { margin-left: 100%; width: 30%; }
+  }
+  .progress-bar-fill.done { animation: none; width: 100%; background: var(--success); }
+  .progress-bar-fill.error { animation: none; width: 100%; background: var(--error); }
+  .progress-status { font-size: 13px; color: var(--text2); }
+
+  /* Result */
+  .result-section {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    margin-bottom: 24px;
+  }
+  .result-section.show { display: block; }
+  .result-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .result-header h3 { font-size: 15px; font-weight: 600; }
+  .result-meta { font-size: 12px; color: var(--text2); }
+  .result-tabs { display: flex; border-bottom: 1px solid var(--border); }
+  .tab-btn {
+    flex: 1;
+    background: none;
+    border: none;
+    color: var(--text2);
+    padding: 10px;
+    font-size: 13px;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+  }
+  .tab-btn.active { color: var(--accent2); border-bottom-color: var(--accent); }
+  .tab-btn:hover { color: var(--text); }
+  .result-body {
+    padding: 20px;
+    max-height: 600px;
+    overflow-y: auto;
+    font-size: 14px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    color: var(--text);
+  }
+  .result-body::-webkit-scrollbar { width: 6px; }
+  .result-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* Segments */
+  .segment { margin-bottom: 12px; }
+  .seg-time {
+    font-size: 11px;
+    color: var(--accent2);
+    font-family: 'SF Mono', monospace;
+    margin-bottom: 2px;
+  }
+  .seg-text { font-size: 14px; line-height: 1.6; }
+
+  /* Storyboard segments */
+  .storyboard-seg {
+    display: flex;
+    gap: 16px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .storyboard-seg:last-child { border-bottom: none; }
+  .storyboard-frame {
+    flex-shrink: 0;
+    width: 200px;
+    height: 112px;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--surface2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .storyboard-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 8px;
+  }
+  .storyboard-frame .no-frame {
+    font-size: 11px;
+    color: var(--text2);
+  }
+  .storyboard-content { flex: 1; min-width: 0; }
+  .storyboard-time {
+    font-size: 11px;
+    font-family: 'SF Mono', monospace;
+    color: var(--accent2);
+    margin-bottom: 6px;
+  }
+  .storyboard-text {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--text);
+  }
+
+  /* Actions */
+  .result-actions {
+    display: flex;
+    gap: 8px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .btn-sm {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn-sm:hover { background: var(--border); }
+
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-size: 13px;
+    opacity: 0;
+    transition: all 0.3s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Lightbox */
+  .lightbox {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.85);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .lightbox.show { display: flex; }
+  .lightbox img {
+    max-width: 90vw;
+    max-height: 90vh;
+    border-radius: 8px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>Whisper Transcriber</h1>
+  <p class="subtitle">Drop any audio or video file to transcribe it locally</p>
+
+  <div class="drop-zone" id="dropZone">
+    <div class="drop-zone-icon">&#127908;</div>
+    <div class="drop-zone-text"><strong>Drop file here</strong> or click to browse</div>
+    <div class="drop-zone-hint">MP4, MP3, WAV, M4A, FLAC, MOV, MKV &mdash; no size limit</div>
+    <input type="file" id="fileInput" accept=".mp4,.mp3,.wav,.m4a,.webm,.ogg,.flac,.aac,.wma,.mov,.mkv" hidden>
+  </div>
+
+  <div class="file-chosen" id="fileChosen">
+    <span class="file-icon">&#127926;</span>
+    <div class="file-info">
+      <div class="file-name" id="fileName"></div>
+      <div class="file-size" id="fileSize"></div>
+    </div>
+    <button class="file-remove" id="fileRemove">&times;</button>
+  </div>
+
+  <!-- Mode selector -->
+  <div class="mode-selector">
+    <div class="mode-btn active" data-mode="transcribe">
+      <div class="mode-btn-title">Transcribe Only</div>
+      <div class="mode-btn-desc">Audio to text + SRT</div>
+    </div>
+    <div class="mode-btn" data-mode="frames">
+      <div class="mode-btn-title">Frames Only</div>
+      <div class="mode-btn-desc">Extract video frames</div>
+    </div>
+    <div class="mode-btn" data-mode="both">
+      <div class="mode-btn-title">Transcribe + Frames</div>
+      <div class="mode-btn-desc">Text synced with frames</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <select class="model-select" id="modelSelect">
+      <option value="tiny">Tiny &mdash; fastest, basic accuracy</option>
+      <option value="base" selected>Base &mdash; fast, good accuracy</option>
+      <option value="small">Small &mdash; balanced</option>
+      <option value="medium">Medium &mdash; slower, great accuracy</option>
+      <option value="large">Large &mdash; slowest, best accuracy</option>
+    </select>
+    <select class="interval-select" id="intervalSelect" style="display:none">
+      <option value="0.5">Every 0.5s</option>
+      <option value="1" selected>Every 1s</option>
+      <option value="2">Every 2s</option>
+      <option value="5">Every 5s</option>
+      <option value="10">Every 10s</option>
+    </select>
+    <button class="btn" id="goBtn" disabled>Transcribe</button>
+  </div>
+
+  <div class="progress-section" id="progressSection">
+    <div class="progress-bar-track">
+      <div class="progress-bar-fill" id="progressFill"></div>
+    </div>
+    <div class="progress-status" id="progressStatus">Preparing...</div>
+  </div>
+
+  <div class="result-section" id="resultSection">
+    <div class="result-header">
+      <h3 id="resultTitle">Result</h3>
+      <span class="result-meta" id="resultMeta"></span>
+    </div>
+    <div class="result-tabs" id="resultTabs">
+      <button class="tab-btn active" data-tab="full">Full Text</button>
+      <button class="tab-btn" data-tab="timestamps">Timestamps</button>
+      <button class="tab-btn" data-tab="storyboard" id="storyboardTab" style="display:none">Storyboard</button>
+    </div>
+    <div class="result-body" id="resultBody"></div>
+    <div class="result-actions">
+      <button class="btn-sm" id="copyBtn">Copy Text</button>
+      <button class="btn-sm" id="downloadTxt">Download .txt</button>
+      <button class="btn-sm" id="downloadSrt">Download .srt</button>
+      <button class="btn-sm" id="downloadFrames" style="display:none">Download Frames (.zip)</button>
+    </div>
+  </div>
+</div>
+
+<div class="lightbox" id="lightbox">
+  <img id="lightboxImg" src="" alt="">
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// Heartbeat — tells the server the browser is still open
+setInterval(() => fetch('/heartbeat', { method: 'POST' }).catch(() => {}), 10000);
+
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const fileChosen = document.getElementById('fileChosen');
+const fileName = document.getElementById('fileName');
+const fileSize = document.getElementById('fileSize');
+const fileRemove = document.getElementById('fileRemove');
+const modelSelect = document.getElementById('modelSelect');
+const intervalSelect = document.getElementById('intervalSelect');
+const goBtn = document.getElementById('goBtn');
+const progressSection = document.getElementById('progressSection');
+const progressFill = document.getElementById('progressFill');
+const progressStatus = document.getElementById('progressStatus');
+const resultSection = document.getElementById('resultSection');
+const resultBody = document.getElementById('resultBody');
+const resultMeta = document.getElementById('resultMeta');
+const resultTitle = document.getElementById('resultTitle');
+const storyboardTab = document.getElementById('storyboardTab');
+const downloadFrames = document.getElementById('downloadFrames');
+const lightbox = document.getElementById('lightbox');
+const lightboxImg = document.getElementById('lightboxImg');
+const toast = document.getElementById('toast');
+
+let selectedFile = null;
+let currentResult = null;
+let currentMode = 'transcribe';
+
+// Mode selector
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentMode = btn.dataset.mode;
+    updateControls();
+  });
+});
+
+function updateControls() {
+  const needsModel = currentMode === 'transcribe' || currentMode === 'both';
+  const needsInterval = currentMode === 'frames' || currentMode === 'both';
+
+  modelSelect.style.display = needsModel ? '' : 'none';
+  intervalSelect.style.display = needsInterval ? '' : 'none';
+
+  const labels = { transcribe: 'Transcribe', frames: 'Extract Frames', both: 'Transcribe + Extract' };
+  goBtn.textContent = labels[currentMode];
+}
+
+updateControls();
+
+// File selection
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files.length) setFile(fileInput.files[0]); });
+fileRemove.addEventListener('click', clearFile);
+
+function setFile(file) {
+  selectedFile = file;
+  fileName.textContent = file.name;
+  fileSize.textContent = formatSize(file.size);
+  fileChosen.classList.add('show');
+  dropZone.style.display = 'none';
+  goBtn.disabled = false;
+}
+
+function clearFile() {
+  selectedFile = null;
+  fileInput.value = '';
+  fileChosen.classList.remove('show');
+  dropZone.style.display = '';
+  goBtn.disabled = true;
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+  if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB';
+  return (bytes / 1073741824).toFixed(2) + ' GB';
+}
+
+// Submit
+goBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+  goBtn.disabled = true;
+  resultSection.classList.remove('show');
+  progressSection.classList.add('show');
+  progressFill.className = 'progress-bar-fill';
+  progressStatus.textContent = 'Uploading...';
+
+  const form = new FormData();
+  form.append('file', selectedFile);
+  form.append('mode', currentMode);
+  form.append('model', modelSelect.value);
+  form.append('interval', intervalSelect.value);
+
+  try {
+    const res = await fetch('/upload', { method: 'POST', body: form });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    pollStatus(data.job_id);
+  } catch (e) {
+    progressFill.className = 'progress-bar-fill error';
+    progressStatus.textContent = 'Error: ' + e.message;
+    goBtn.disabled = false;
+  }
+});
+
+function pollStatus(jobId) {
+  const statusMap = {
+    queued: 'Queued...',
+    probing: 'Analyzing file...',
+    loading_model: 'Loading model...',
+    transcribing: 'Transcribing...',
+    extracting_frames: 'Extracting frames...',
+  };
+
+  const interval = setInterval(async () => {
+    try {
+      const res = await fetch('/status/' + jobId);
+      const data = await res.json();
+
+      if (data.status === 'done') {
+        clearInterval(interval);
+        progressFill.className = 'progress-bar-fill done';
+        progressStatus.textContent = 'Done!';
+        currentResult = { ...data, job_id: jobId };
+        showResult(data, jobId);
+        goBtn.disabled = false;
+      } else if (data.status === 'error') {
+        clearInterval(interval);
+        progressFill.className = 'progress-bar-fill error';
+        progressStatus.textContent = 'Error: ' + data.error;
+        goBtn.disabled = false;
+      } else {
+        progressStatus.textContent = statusMap[data.status] || data.status;
+      }
+    } catch (e) {
+      clearInterval(interval);
+      progressFill.className = 'progress-bar-fill error';
+      progressStatus.textContent = 'Connection lost';
+      goBtn.disabled = false;
+    }
+  }, 1000);
+}
+
+// Results
+function showResult(data, jobId) {
+  resultSection.classList.add('show');
+  const mode = data.mode;
+  const hasFrames = data.frames && data.frames.length > 0;
+  const hasText = data.text && data.text.length > 0;
+
+  // Title
+  if (mode === 'transcribe') resultTitle.textContent = 'Transcription';
+  else if (mode === 'frames') resultTitle.textContent = 'Extracted Frames';
+  else resultTitle.textContent = 'Transcription + Frames';
+
+  // Meta
+  const parts = [];
+  if (data.language) parts.push('Language: ' + data.language);
+  if (data.segments) parts.push(data.segments.length + ' segments');
+  if (hasFrames) parts.push(data.frames.length + ' frames');
+  resultMeta.textContent = parts.join(' | ');
+
+  // Show/hide tabs based on mode
+  const fullTab = document.querySelector('[data-tab="full"]');
+  const tsTab = document.querySelector('[data-tab="timestamps"]');
+  fullTab.style.display = hasText ? '' : 'none';
+  tsTab.style.display = hasText ? '' : 'none';
+  storyboardTab.style.display = hasFrames ? '' : 'none';
+
+  // Show/hide action buttons
+  document.getElementById('copyBtn').style.display = hasText ? '' : 'none';
+  document.getElementById('downloadTxt').style.display = data.txt_file ? '' : 'none';
+  document.getElementById('downloadSrt').style.display = data.srt_file ? '' : 'none';
+  downloadFrames.style.display = data.frames_zip ? '' : 'none';
+
+  // Activate appropriate default tab
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  if (hasFrames) {
+    storyboardTab.classList.add('active');
+    showStoryboard(data, jobId);
+  } else if (hasText) {
+    fullTab.classList.add('active');
+    showFullText(data);
+  }
+}
+
+function showFullText(data) {
+  resultBody.innerHTML = '';
+  resultBody.style.whiteSpace = 'pre-wrap';
+  resultBody.textContent = data.text;
+}
+
+function showTimestamps(data) {
+  resultBody.innerHTML = '';
+  resultBody.style.whiteSpace = 'normal';
+  data.segments.forEach(seg => {
+    const div = document.createElement('div');
+    div.className = 'segment';
+    div.innerHTML = `<div class="seg-time">${fmtTime(seg.start)} - ${fmtTime(seg.end)}</div><div class="seg-text">${escHtml(seg.text)}</div>`;
+    resultBody.appendChild(div);
+  });
+}
+
+function showStoryboard(data, jobId) {
+  resultBody.innerHTML = '';
+  resultBody.style.whiteSpace = 'normal';
+  data.segments.forEach((seg, i) => {
+    const div = document.createElement('div');
+    div.className = 'storyboard-seg';
+
+    const frameHtml = seg.frame
+      ? `<img src="/frame/${jobId}/${seg.frame}" alt="Frame at ${fmtTime(seg.start)}" loading="lazy" onclick="openLightbox(this.src)">`
+      : `<span class="no-frame">No frame</span>`;
+
+    const textHtml = seg.text ? `<div class="storyboard-text">${escHtml(seg.text)}</div>` : '';
+
+    div.innerHTML = `
+      <div class="storyboard-frame">${frameHtml}</div>
+      <div class="storyboard-content">
+        <div class="storyboard-time">${fmtTime(seg.start)} - ${fmtTime(seg.end)}</div>
+        ${textHtml}
+      </div>`;
+    resultBody.appendChild(div);
+  });
+}
+
+function fmtTime(s) {
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return `${m}:${sec.toString().padStart(2, '0')}`;
+}
+
+function escHtml(t) {
+  const d = document.createElement('div');
+  d.textContent = t;
+  return d.innerHTML;
+}
+
+// Lightbox
+function openLightbox(src) {
+  lightboxImg.src = src;
+  lightbox.classList.add('show');
+}
+window.openLightbox = openLightbox;
+lightbox.addEventListener('click', () => lightbox.classList.remove('show'));
+
+// Tabs
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    if (!currentResult) return;
+    if (btn.dataset.tab === 'full') showFullText(currentResult);
+    else if (btn.dataset.tab === 'timestamps') showTimestamps(currentResult);
+    else if (btn.dataset.tab === 'storyboard') showStoryboard(currentResult, currentResult.job_id);
+  });
+});
+
+// Actions
+document.getElementById('copyBtn').addEventListener('click', () => {
+  if (!currentResult) return;
+  navigator.clipboard.writeText(currentResult.text).then(() => showToast('Copied to clipboard'));
+});
+document.getElementById('downloadTxt').addEventListener('click', () => {
+  if (currentResult?.txt_file) window.location = '/download/' + currentResult.txt_file;
+});
+document.getElementById('downloadSrt').addEventListener('click', () => {
+  if (currentResult?.srt_file) window.location = '/download/' + currentResult.srt_file;
+});
+downloadFrames.addEventListener('click', () => {
+  if (currentResult?.frames_zip) window.location = '/download/' + currentResult.frames_zip;
+});
+
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), 2000);
+}
+</script>
+
+</body>
+</html>
